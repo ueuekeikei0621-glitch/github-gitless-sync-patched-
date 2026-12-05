@@ -8,7 +8,10 @@ export interface GitHubSyncSettings {
   syncInterval: number;
   syncOnStartup: boolean;
   syncConfigDir: boolean;
-  conflictHandling: "overwriteLocal" | "ask" | "overwriteRemote";
+  conflictHandling: "merge" | "overwriteLocal" | "ask" | "overwriteRemote";
+  // Set once a device left on "Ask", the default before 1.7.0, has moved to
+  // "Merge automatically", so that choosing "Ask" again sticks.
+  conflictHandlingMigrated: boolean;
   conflictViewMode: "default" | "unified" | "split";
   showStatusBarItem: boolean;
   showSyncRibbonButton: boolean;
@@ -51,7 +54,8 @@ export const DEFAULT_SETTINGS: GitHubSyncSettings = {
   syncInterval: 1,
   syncOnStartup: false,
   syncConfigDir: false,
-  conflictHandling: "ask",
+  conflictHandling: "merge",
+  conflictHandlingMigrated: true,
   conflictViewMode: "default",
   showStatusBarItem: true,
   showSyncRibbonButton: true,

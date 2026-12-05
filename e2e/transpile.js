@@ -23,6 +23,7 @@ const files = [
   "metadata-store.ts",
   "events-listener.ts",
   "utils.ts",
+  "merge.ts",
   "logger.ts",
   "settings/settings.ts",
   "settings/tab.ts",

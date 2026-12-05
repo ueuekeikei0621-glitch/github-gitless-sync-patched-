@@ -10,6 +10,7 @@ node e2e/main-test.js
 node e2e/first-sync-test.js "$vault"
 node e2e/plugin-scenarios.js "$vault" "$script"
 node e2e/conflict-scenarios.js
+node e2e/merge-scenarios.js
 node e2e/media-scenarios.js "$vault" "$script"
 node e2e/image-scenarios.js "$vault" "$script"
 node e2e/large-file-scenarios.js "$vault" "$script"

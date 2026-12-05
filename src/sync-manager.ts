@@ -1,6 +1,7 @@
 import {
   Vault,
   Notice,
+  TFile,
   normalizePath,
   base64ToArrayBuffer,
   arrayBufferToBase64,
@@ -28,6 +29,7 @@ import {
   textToArrayBuffer,
 } from "./utils";
 import GitHubSyncPlugin from "./main";
+import { mergeTexts } from "./merge";
 import { BlobReader, Entry, Uint8ArrayWriter, ZipReader } from "@zip.js/zip.js";
 
 interface SyncAction {
@@ -44,6 +46,9 @@ export interface ConflictFile {
 export interface ConflictResolution {
   filePath: string;
   content: string;
+  // The local text the resolution was made from. If the file no longer has
+  // it when the resolution is written, the edits since are merged into it.
+  localContent?: string;
 }
 
 type OnConflictsCallback = (
@@ -467,8 +472,16 @@ export default class SyncManager {
     // version takes its place, whatever the conflict handling.
     const conflicts: ConflictFile[] = [];
     const reformatted: string[] = [];
+    // The versions last synced here of the conflicting notes, null if unknown
+    const bases = new Map<string, string | null>();
     for (const conflict of await this.findConflicts(remoteFiles)) {
-      if (await this.onlyReformatted(conflict)) {
+      if (this.mergeable(conflict.filePath)) {
+        bases.set(
+          conflict.filePath,
+          await this.lastSyncedText(conflict.filePath),
+        );
+      }
+      if (this.onlyReformatted(conflict, bases.get(conflict.filePath))) {
         reformatted.push(conflict.filePath);
       } else {
         conflicts.push(conflict);
@@ -487,9 +500,23 @@ export default class SyncManager {
 
     if (conflicts.length > 0) {
       await this.logger.warn("Found conflicts", conflicts);
-      if (this.settings.conflictHandling === "ask") {
+      if (this.settings.conflictHandling === "merge") {
+        ({ conflictActions, conflictResolutions } = await this.mergeConflicts(
+          conflicts,
+          remoteFiles,
+          files,
+          bases,
+        ));
+      } else if (this.settings.conflictHandling === "ask") {
         // Here we block the sync process until the user has resolved all the conflicts
-        conflictResolutions = await this.onConflicts(conflicts);
+        conflictResolutions = (await this.onConflicts(conflicts)).map(
+          (resolution: ConflictResolution) => ({
+            ...resolution,
+            localContent: conflicts.find(
+              (c) => c.filePath === resolution.filePath,
+            )?.localContent,
+          }),
+        );
         conflictActions = conflictResolutions.map(
           (resolution: ConflictResolution) => {
             return { type: "upload", filePath: resolution.filePath };
@@ -852,10 +879,11 @@ export default class SyncManager {
               });
               return decodeBase64String(res.content);
             })(),
-            // Only the conflict view and the check for a reformatted note
-            // need the local text. Reading a binary file as text fails on
-            // iOS, which must not stop a sync that isn't going to show it.
-            this.settings.conflictHandling === "ask" || filePath.endsWith(".md")
+            // Only the conflict view, the check for a reformatted note and
+            // the merge need the local text. Reading a binary file as text
+            // fails on iOS, which must not stop a sync that isn't going to
+            // show it.
+            this.settings.conflictHandling === "ask" || this.mergeable(filePath)
               ? await this.vault.adapter.read(normalizePath(filePath))
               : "",
           ]);
@@ -873,24 +901,139 @@ export default class SyncManager {
    * last synced only by formatting, like a table Obsidian padded when a cell
    * was touched. Anything we can't tell counts as a real edit.
    */
-  private async onlyReformatted(conflict: ConflictFile): Promise<boolean> {
-    const sha = this.metadataStore.data.files[conflict.filePath]?.sha;
-    if (!conflict.filePath.endsWith(".md") || !sha) {
-      return false;
+  private onlyReformatted(
+    conflict: ConflictFile,
+    base: string | null | undefined,
+  ): boolean {
+    return (
+      conflict.filePath.endsWith(".md") &&
+      typeof base === "string" &&
+      differOnlyByFormatting(base, conflict.localContent)
+    );
+  }
+
+  /**
+   * Whether a conflicting file is text that can be merged line by line:
+   * notes and plain text. Canvases and other JSON could come out broken.
+   */
+  private mergeable(filePath: string): boolean {
+    const name = filePath.toLowerCase();
+    return name.endsWith(".md") || name.endsWith(".txt");
+  }
+
+  /**
+   * The version of a file last synced on this device, as text, null if there
+   * is none or it can't be fetched.
+   */
+  private async lastSyncedText(filePath: string): Promise<string | null> {
+    const sha = this.metadataStore.data.files[filePath]?.sha;
+    if (!sha) {
+      return null;
     }
     try {
-      const blob = await this.client.getBlob({ sha });
-      return differOnlyByFormatting(
-        decodeBase64String(blob.content),
-        conflict.localContent,
-      );
+      const blob = await this.client.getBlob({
+        sha,
+        retry: true,
+        maxRetries: 1,
+      });
+      return decodeBase64String(blob.content);
     } catch (err) {
       await this.logger.warn("Couldn't get the last synced version", {
-        filePath: conflict.filePath,
+        filePath,
         error: `${err}`,
       });
-      return false;
+      return null;
     }
+  }
+
+  /**
+   * Resolves conflicts without asking, for "Merge automatically".
+   *
+   * A note or text file edited here and on GitHub gets both edits, see
+   * mergeTexts; if the same characters changed on both sides, both versions
+   * of those lines stay in it, with a notice. A file deleted on GitHub while
+   * edited here comes back with the edits. Any other file, a photo for
+   * instance, takes the version on GitHub, and the one edited here is kept
+   * next to it like "Overwrite local file" does.
+   *
+   * @param conflicts The conflicting files
+   * @param remoteFiles Remote file states, see remoteState
+   * @param files All files in the repository
+   * @param bases The versions last synced here of the conflicting text files
+   */
+  private async mergeConflicts(
+    conflicts: ConflictFile[],
+    remoteFiles: { [key: string]: FileMetadata },
+    files: { [key: string]: GetTreeResponseItem },
+    bases: Map<string, string | null>,
+  ): Promise<{
+    conflictActions: SyncAction[];
+    conflictResolutions: ConflictResolution[];
+  }> {
+    const conflictActions: SyncAction[] = [];
+    const conflictResolutions: ConflictResolution[] = [];
+    const merged: string[] = [];
+    const bothKept: string[] = [];
+    for (const { filePath, localContent, remoteContent } of conflicts) {
+      const remote = remoteFiles[filePath];
+      if (remote.deleted || !remote.sha || files[filePath] === undefined) {
+        // Deleted on GitHub while edited here: the edits win
+        conflictActions.push({ type: "upload", filePath });
+        merged.push(filePath);
+        continue;
+      }
+      if (this.mergeable(filePath)) {
+        const result = mergeTexts(
+          bases.get(filePath) ?? null,
+          localContent,
+          remoteContent,
+        );
+        conflictResolutions.push({
+          filePath,
+          content: result.text,
+          localContent,
+        });
+        conflictActions.push({ type: "upload", filePath });
+        (result.clean ? merged : bothKept).push(filePath);
+        continue;
+      }
+      // Hidden files, like the config dir, are no notes to keep versions of
+      if (!filePath.split("/").some((part) => part.startsWith("."))) {
+        await this.keepLocalVersion(filePath);
+      }
+      conflictActions.push({ type: "download", filePath });
+    }
+    await this.logger.info("Merged conflicts", { merged, bothKept });
+    for (const filePath of bothKept) {
+      new Notice(
+        `${filePath} changed in the same place here and on GitHub. ` +
+          "Both versions of those lines are in the note, the one from " +
+          "GitHub first.",
+        15000,
+      );
+    }
+    return { conflictActions, conflictResolutions };
+  }
+
+  /**
+   * Writes the resolution of a conflict to the local file, once its upload
+   * is committed. If the file was edited again since the resolution was made
+   * from it, those edits are merged into the resolution rather than lost, and
+   * go up at the next sync.
+   */
+  private async writeResolution(resolution: ConflictResolution) {
+    const { filePath, content, localContent } = resolution;
+    const file = this.vault.getAbstractFileByPath(normalizePath(filePath));
+    if (localContent === undefined || !(file instanceof TFile)) {
+      await this.vault.adapter.write(filePath, content);
+      return;
+    }
+    await this.vault.process(file, (current: string) => {
+      if (current === localContent) {
+        return content;
+      }
+      return mergeTexts(localContent, current, content).text;
+    });
   }
 
   /**
@@ -1272,7 +1415,7 @@ export default class SyncManager {
     Object.assign(this.metadataStore.data.files, uploaded);
     // Update the local content of all files that had conflicts we resolved
     for (const resolution of conflictResolutions) {
-      await this.vault.adapter.write(resolution.filePath, resolution.content);
+      await this.writeResolution(resolution);
       // The write above counts as an edit; keep the sync timestamp so the
       // resolved file isn't seen as changed again.
       this.metadataStore.data.files[resolution.filePath].lastModified =

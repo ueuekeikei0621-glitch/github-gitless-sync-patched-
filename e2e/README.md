@@ -12,7 +12,8 @@ ueuekeikei0621-glitch/obsidian-).
     pnpm install
     e2e/run.sh <vault clone> <vault clone>/.github/scripts/sync_autofix.py
 
-- `main-test.js`: sync on startup and when returning to the app.
+- `main-test.js`: sync on startup and when returning to the app, settings
+  carried over from older versions.
 - `first-sync-test.js`: first sync into an empty repository, and on a new device.
 - `plugin-scenarios.js`: edits on both sides, conflicts, moves and deletions,
   commits landing during a sync, binary files on iOS, media kept on the device,
@@ -21,6 +22,11 @@ ueuekeikei0621-glitch/obsidian-).
   reformatted while they changed on GitHub, in every conflict handling, and
   the versions "Overwrite local file" keeps: uploaded, saved once however the
   sync is interrupted, kept on the device for media. It needs no vault clone.
+- `merge-scenarios.js`: "Merge automatically" between two devices and with
+  Claude: different parts of a note, two places of a paragraph, the same
+  words, a deletion against an edit, a realigned table, a photo, typing on
+  while the merge is committed, the last synced version missing, and "Ask"
+  still opening the view. It needs no vault clone.
 - `image-scenarios.js`: new photos shrunk before upload, with a stand-in
   encoder: waiting for the note to be saved and left alone, PNG and HEIC
   renamed to .jpg with their links in every form and in canvases, what stays

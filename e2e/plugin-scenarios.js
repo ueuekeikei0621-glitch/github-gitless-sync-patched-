@@ -199,6 +199,11 @@ async function main() {
   check(noErrors(r) && fake.bytes("Claude画像/図.png") === null, "deleting it on the phone deletes it on GitHub");
 
   section("12. A file removed outside Obsidian (no delete event)");
+  if (phone.read("GitHub.md") === null) {
+    // Gone from the vault since 2026-11-27: Claude adds it back for the test
+    fake.externalCommit({ write: { "GitHub.md": "GitHubで作成\n" } });
+    await phone.sync();
+  }
   fs.rmSync(path.join(phone.root, "GitHub.md"));
   r = await phone.sync();
   check(noErrors(r), "no sync error");

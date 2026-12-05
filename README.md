@@ -8,6 +8,33 @@ Install it with [BRAT](https://github.com/TfTHacker/obsidian42-brat) using this
 repository's URL. It has the same plugin id, so it replaces the original plugin
 and keeps its settings and sync state.
 
+## Changes in 1.7.0 (2026-12-05)
+
+- **Conflicts merge on their own.** A note edited on two devices, or by
+  Claude and on a device, before the other side's edit arrived opened the
+  conflict view, and the whole sync waited until it was resolved, or until
+  the app restarted if the view was closed. Writing on one device and picking
+  up another within a minute was enough. The new conflict handling, "Merge
+  automatically", puts the edits of both sides in the note instead, from the
+  version both started from:
+  - Lines changed on one side only come from that side. Two edits to
+    different places of the same paragraph are both kept.
+  - Where both sides changed the very same words, both versions of those
+    lines stay in the note, the one from GitHub first, with a notice. Nothing
+    typed on either side is lost.
+  - A side that only realigned a table gives way to the other.
+  - A note deleted on one side and edited on the other comes back with the
+    edits.
+  - Photos and other files that can't be merged take the version on GitHub,
+    and the one edited on the device is kept next to it as
+    `<name>（端末の版 <date>）`.
+  - It's the default, and a device left on "Ask", the old default, moves to
+    it once. "Ask" can be chosen again in the settings.
+- **What's typed while a conflict is resolved stays.** The resolved note used
+  to be written over the file once the sync committed, so text typed in the
+  meantime went; now it's merged into the resolution and goes up at the next
+  sync. This holds for "Ask" too.
+
 ## Changes in 1.6.0 (2026-11-27)
 
 - **Photos in notes are shown small, and a tap opens them full screen.** A

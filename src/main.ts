@@ -324,7 +324,17 @@ export default class GitHubSyncPlugin extends Plugin {
   }
 
   async loadSettings() {
-    this.settings = Object.assign({}, DEFAULT_SETTINGS, await this.loadData());
+    const data = await this.loadData();
+    this.settings = Object.assign({}, DEFAULT_SETTINGS, data);
+    if (data && !data.conflictHandlingMigrated) {
+      // Conflicts merge on their own since 1.7.0. A device left on "Ask",
+      // the old default, moves to it once.
+      if (this.settings.conflictHandling === "ask") {
+        this.settings.conflictHandling = "merge";
+      }
+      this.settings.conflictHandlingMigrated = true;
+      await this.saveSettings();
+    }
   }
 
   async saveSettings() {

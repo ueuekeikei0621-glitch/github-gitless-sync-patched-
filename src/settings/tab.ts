@@ -201,8 +201,9 @@ export default class GitHubSyncSettingsTab extends PluginSettingTab {
       );
 
     const conflictHandlingOptions = {
-      overwriteLocal: "Overwrite local file",
+      merge: "Merge automatically",
       ask: "Ask",
+      overwriteLocal: "Overwrite local file",
       overwriteRemote: "Overwrite remote file",
     };
     new Setting(containerEl)
@@ -211,8 +212,12 @@ export default class GitHubSyncSettingsTab extends PluginSettingTab {
         "What to do when a file changed both here and on GitHub. " +
           "A note that only changed here by formatting, like a table " +
           "Obsidian realigned, is never a conflict: it takes the version " +
-          'on GitHub. "Overwrite local file" first saves a version edited ' +
-          "here next to the file, as <name>（端末の版 <date>）.",
+          'on GitHub. "Merge automatically" puts the edits of both sides ' +
+          "in the note; where both changed the same words, it keeps both " +
+          "versions of those lines, the one from GitHub first. Other files, " +
+          "like photos, take the version on GitHub, and the one edited here " +
+          'is kept next to it. "Overwrite local file" first saves a version ' +
+          "edited here next to the file, as <name>（端末の版 <date>）.",
       )
       .addDropdown((dropdown) => {
         dropdown

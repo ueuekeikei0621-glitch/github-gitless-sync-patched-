@@ -109,6 +109,20 @@ const configured = {
   check(bodyClasses.has("ggs-small-photos") && bodyStyle["--ggs-small-photo-height"] === "240px",
     "turned on in the settings: small at once, at the height set");
 
+  t = await load({ ...configured, conflictHandling: "ask" });
+  check(t.plugin.settings.conflictHandling === "merge" && t.plugin.app.data.conflictHandling === "merge" &&
+    t.plugin.app.data.conflictHandlingMigrated === true,
+    'a device left on "Ask", the old default, now merges conflicts on its own, and keeps it');
+  const saved = { ...t.plugin.app.data, conflictHandling: "ask" };
+  t = await load(saved);
+  check(t.plugin.settings.conflictHandling === "ask", '"Ask" chosen again in the settings stays');
+  for (const mode of ["overwriteLocal", "overwriteRemote"]) {
+    t = await load({ ...configured, conflictHandling: mode });
+    check(t.plugin.settings.conflictHandling === mode, `"${mode}" stays as it was`);
+  }
+  t = await load(null);
+  check(t.plugin.settings.conflictHandling === "merge", "a new install merges conflicts on its own");
+
   console.log(`\n${failures === 0 ? "ALL PASSED" : `${failures} FAILED`}`);
   process.exit(failures === 0 ? 0 : 1);
 })().catch((e) => { console.error(e); process.exit(2); });
